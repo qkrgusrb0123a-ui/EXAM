@@ -2,48 +2,6 @@
 
 햄버거 푸드트럭 한 대에서 모바일 주문과 현장 주문을 접수 순서대로 관리하는 반응형 웹 서비스다. 손님은 회원가입이나 로그인 없이 주문하고, 같은 브라우저로 돌아오면 장바구니와 내 주문을 다시 확인할 수 있다. 관리자(운영자)는 대시보드에서 영업 상태, 신규 주문, 조리 진행 상황과 당일 매출을 확인한다.
 
-> Docker 이미지 빌드와 서버 기동을 확인했다. 실제 RDS 연결과 주문 흐름은 EC2 배포 후 아래 검증 목록으로 확인한다.
-
-## EC2에서 첫 실행
-
-Docker가 설치된 EC2에서 프로젝트 루트로 이동한다. RDS MySQL에 빈 데이터베이스(예시 `truckorder`)를 준비하고 해당 DB에 테이블 생성과 읽기·쓰기 권한이 있는 계정을 사용한다. RDS 호스트에는 포트나 프로토콜 없이 인증서와 일치하는 RDS 엔드포인트를 입력한다.
-
-1. Bash에서 이미지를 빌드하고 최초 한 번만 설정 파일을 만든다. Docker 안에서 `npm ci`를 실행하므로 로컬 `node_modules`는 필요 없다.
-
-   ```bash
-   docker build -t truckorder:1 .
-   umask 077
-   cp -n .env.example .env
-   chmod 600 .env
-   nano .env
-   ```
-
-2. `.env`의 DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, ADMIN_ID를 채운다. Docker의 `--env-file` 형식에 맞춰 값에 따옴표를 붙이지 않는다. 아래 명령은 관리자 비밀번호를 화면에 표시하지 않고 해시와 세션 키를 생성한다. 처음 설정할 때만 실행한다.
-
-   ```bash
-   read -rs -p '관리자 비밀번호 입력: ' PW
-   echo
-   if [ -n "$PW" ]; then
-     HASH=$(printf '%s' "$PW" | docker run --rm -i truckorder:1 node -e "console.log(require('bcryptjs').hashSync(require('fs').readFileSync(0,'utf8'),12))") &&
-     SECRET=$(docker run --rm truckorder:1 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))") &&
-     sed -i "s|^ADMIN_HASH=.*|ADMIN_HASH=$HASH|;s|^SESSION_SECRET=.*|SESSION_SECRET=$SECRET|" .env
-   fi
-   unset PW HASH SECRET
-   ```
-
-3. DB 초기화 성공 후 컨테이너를 실행한다. 아래는 EC2의 80번 포트를 사용한다. 테스트는 SSH 터널로 진행하고 외부 HTTP 접근은 차단해 둔다.
-
-   ```bash
-   docker run --rm --env-file .env truckorder:1 npm run init-db &&
-   docker run -d --name truckorder --restart unless-stopped --env-file .env -p 80:3000 truckorder:1
-   docker logs truckorder
-   curl -fsS http://127.0.0.1/api/health
-   ```
-
-4. PC에서 기존 EC2 SSH 접속 명령에 `-L 8080:127.0.0.1:80` 옵션을 추가하고 연결을 유지한다. 예를 들어 `ssh -i "키파일경로" -L 8080:127.0.0.1:80 사용자명@EC2주소`로 접속한다. [관리자 화면](http://localhost:8080/admin)에서 로그인 후 **영업 시작**을 누르고 [손님 화면](http://localhost:8080/)에서 주문한다. 최초 상태는 영업 종료다.
-
-관리자 세션은 단일 컨테이너 메모리에 저장하므로 재시작하면 다시 로그인한다. 공개 운영 전에는 지속 가능한 세션 저장소와 HTTPS를 구성하고, HTTPS 프록시를 사용할 경우 신뢰할 프록시 범위를 Express에 지정한 뒤 COOKIE_SECURE를 true로 변경한다.
-
 ## 판매 메뉴
 
 단품 5종만 판매한다. 세트메뉴와 추가 옵션은 제공하지 않는다. 아래 가격은 시연용 가안이다.
@@ -56,28 +14,50 @@ Docker가 설치된 EC2에서 프로젝트 루트로 이동한다. RDS MySQL에 
 | 사이드 | 감자튀김 | 2,500원 |
 | 사이드 | 콜라 | 1,500원 |
 
-## 시스템 구성
+## 시스템 구성도
 
-```text
-손님 모바일 웹 (/) ────┐
-                       ├── AWS EC2 (기존 인스턴스)
-운영자 웹 (/admin) ────┘   └── Docker 컨테이너 1개
-                               └── Node.js + Express
-                                   ├── HTML, CSS, JavaScript 제공
-                                   └── REST API
-                                        └── mysql2 → AWS RDS MySQL
+손님과 관리자는 각자의 브라우저에서 같은 웹 서비스에 접속한다. 두 화면은 REST API를 통해 주문 상태를 공유한다. 아래 그림은 AWS 배포를 기준으로 한 설계다.
+
+```mermaid
+flowchart TD
+    subgraph Browser["브라우저 · 모바일 및 PC"]
+        Customer["손님 화면 (/)"]
+        Admin["관리자 화면 (/admin)"]
+        Local[("localStorage")]
+        Customer <-->|장바구니 · 주문 번호 · 비회원 토큰| Local
+        Admin <-->|현장 주문 장바구니| Local
+    end
+    subgraph EC2["AWS EC2 · Docker 컨테이너"]
+        Web["Node.js + Express"]
+        Static["화면 파일 · HTML, CSS, JavaScript"]
+        API["REST API · 인증, 주문 처리, 매출 집계"]
+        Web --> Static
+        Web --> API
+    end
+    Customer <-->|메뉴 조회 · 모바일 주문| Web
+    Admin <-->|영업 관리 · 현장 주문 · 대시보드| Web
+    API <-->|mysql2| DB[("AWS RDS MySQL")]
 ```
 
-프론트엔드와 백엔드의 프로그래밍 언어는 **JavaScript**로 통일한다. Express 서버 하나가 두 화면과 API를 제공하므로 별도의 프론트엔드 빌드, Nginx, Docker Compose는 사용하지 않는다.
+각 브라우저의 `localStorage`는 해당 기기에서 입력한 정보를 복원하는 데 쓰인다. 영업 상태, 메뉴, 주문 내역은 공용 데이터베이스에 저장한다.
 
-| 영역 | 사용 기술 | 역할 |
-| --- | --- | --- |
-| 화면 | HTML, CSS, Vanilla JavaScript | 모바일과 PC에 맞는 화면 구성, 입력 처리 |
-| 통신 | Fetch API | 주문 요청과 상태 자동 갱신 |
-| 서버 | Node.js, Express | 화면 제공, 인증, 주문 처리 |
-| 데이터 | mysql2, SQL, AWS RDS MySQL | 메뉴와 주문 저장 및 조회 |
-| 실행 환경 | Docker, AWS EC2 | 단일 컨테이너 실행 |
-| 버전 관리 | Git, GitHub | 소스 코드와 설계 변경 이력 관리 |
+## 주문 흐름도
+
+```mermaid
+flowchart TD
+    A["손님 · 메뉴 선택"] --> B["장바구니 확인"]
+    B --> C["모의 결제"]
+    D["관리자 · 현장 결제 확인"] --> E["현장 주문 등록"]
+    C --> F{"영업 중이고 모든 메뉴가 주문 가능한가?"}
+    E --> F
+    F -->|아니요| G["접수 차단 및 사유 안내"]
+    F -->|예| H["주문 번호 발급 · 통합 대기 목록에 추가"]
+    H --> I["접수"]
+    I -->|조리 시작| J["조리중"]
+    J -->|준비 완료| K["완료"]
+    K --> L["손님 화면에 완료 표시"]
+    K --> M["대기 건수 차감 · 당일 매출 반영"]
+```
 
 ## 손님 화면 `/`
 
@@ -108,7 +88,7 @@ Docker가 설치된 EC2에서 프로젝트 루트로 이동한다. RDS MySQL에 
 
 | 기능 | 동작 |
 | --- | --- |
-| 영업 관리 | 영업 시작·종료를 전환한다. 종료 후에는 모바일·현장 신규 접수를 막고 기존 주문 처리와 조회는 허용한다. |
+| 영업 관리 | 최초 상태는 영업 종료다. 관리자가 영업을 시작하거나 종료한다. 종료 후에는 모바일·현장 신규 접수를 막고 기존 주문 처리와 조회는 허용한다. |
 | 대시보드 | 신규 접수, 조리중, 전체 대기, 오늘 완료 건수와 당일 매출을 표시한다. 새로 들어온 주문 카드를 강조하고 주문 번호, 경로, 접수 시각, 메뉴별 수량과 총액을 보여준다. |
 | 주문 처리 | 현장 결제 확인 후 관리자가 직접 주문을 등록한다. 두 경로의 주문을 통합 관리하고 조리 시작과 준비 완료 버튼으로 한 단계씩 변경한다. |
 | 품절 관리 | 메뉴별로 판매 가능과 품절을 전환한다. |
@@ -122,33 +102,57 @@ Docker가 설치된 EC2에서 프로젝트 루트로 이동한다. RDS MySQL에 
 - 결제 요청 중에는 버튼을 비활성화한다. 같은 주문 요청을 재시도할 때는 동일한 요청 키를 보내고 서버는 기존 주문 번호를 돌려준다. 같은 메뉴를 새로 주문할 때는 새 키를 사용한다.
 - 손님 화면의 진행 상태와 대기 건수, 관리자 대시보드와 주문 목록은 3초마다 갱신한다. 완료된 주문의 개별 상태 조회는 중단한다. 메뉴와 영업 상태는 5초마다 갱신한다.
 
-## 파일 구성
+## 데이터베이스 설계
 
-실행 설정은 EC2에서 예시 파일을 복사해 작성한다. 개인 메모인 `메모장.txt`는 Git과 Docker 빌드에서 제외한다.
+### 개체 관계도(ERD)
 
-```text
-workspace/
-├── public/
-│   ├── shared.js          # 공통 요청, 장바구니, 주문 확인
-│   ├── menu.png           # 메뉴 사진 모음
-│   ├── index.html         # 손님 화면
-│   ├── admin.html         # 운영자 화면
-│   ├── style.css          # 공통 반응형 스타일
-│   ├── customer.js        # 장바구니 복원, 모의 결제, 내 주문 조회
-│   └── admin.js           # 대시보드, 영업·주문·품절 관리, 매출과 내역 조회
-├── server.js              # Express 서버, 인증, REST API
-├── db.js                  # MySQL 연결 관리
-├── init.sql               # 테이블 생성 및 초기 메뉴 등록
-├── package.json           # 의존성과 실행 명령
-├── package-lock.json      # npm이 자동 생성하는 버전 고정 파일
-├── Dockerfile             # 컨테이너 이미지 빌드
-├── .dockerignore          # Docker 빌드에서 제외할 파일
-├── .env.example           # EC2에서 .env로 복사할 설정 예시
-├── .gitignore             # Git 추적 제외 목록
-└── README.md              # 프로젝트 구성 및 검증 계획
+ERD(Entity Relationship Diagram)는 데이터베이스에 어떤 정보를 저장하고 테이블끼리 어떻게 연결되는지 보여주는 그림이다. 이 문서의 구성도, 주문 흐름도, ERD는 텍스트로 다이어그램을 작성하는 도구인 Mermaid로 그렸다.
+
+```mermaid
+erDiagram
+    orders ||--|{ order_items : "포함한다"
+    menus ||--o{ order_items : "주문 항목에 사용된다"
+
+    store {
+        TINYINT id PK
+        BOOLEAN is_open
+    }
+    menus {
+        INT id PK
+        VARCHAR(20) category
+        VARCHAR(80) name
+        VARCHAR(200) image_url
+        INT price
+        BOOLEAN sold_out
+    }
+    orders {
+        INT id PK
+        ENUM order_type
+        ENUM status
+        INT total_price
+        CHAR(64) guest_token_hash
+        CHAR(64) request_key UK
+        DATETIME created_at
+        DATETIME completed_at
+    }
+    order_items {
+        INT id PK
+        INT order_id FK
+        INT menu_id FK
+        VARCHAR(80) menu_name
+        INT quantity
+        INT price
+    }
 ```
 
-## 데이터베이스 설계
+**ERD 읽는 법**
+
+- `PK`는 각 행을 구분하는 기본 키, `FK`는 다른 테이블을 참조하는 외래 키, `UK`는 중복을 허용하지 않는 고유 키다.
+- `||`는 정확히 하나, `|{`는 하나 이상, `o{`는 없거나 여러 개일 수 있다는 뜻이다.
+- 주문 한 건에는 주문 항목이 하나 이상 포함된다. 예를 들어 불고기버거 2개와 콜라 1개를 함께 주문하면 `orders`에 한 행, `order_items`에 두 행이 저장된다. 각 행의 수량은 각각 2와 1이다.
+- 메뉴 하나는 여러 주문 항목에 등장할 수 있고, 아직 한 번도 주문되지 않았을 수도 있다. `store`는 트럭 한 대의 영업 상태만 관리하므로 다른 테이블과 외래 키로 연결되지 않는다.
+
+### 테이블별 역할
 
 | 테이블 | 주요 컬럼 | 역할 |
 | --- | --- | --- |
@@ -161,16 +165,15 @@ workspace/
 - 주문 경로는 `MOBILE`과 `ONSITE`, 상태는 `RECEIVED`, `COOKING`, `COMPLETED`로 구분한다.
 - `order_items.order_id`는 `orders.id`를, `order_items.menu_id`는 `menus.id`를 참조한다. 메뉴 가격이 바뀌어도 과거 주문 금액은 유지한다.
 - `orders.request_key`에는 고유 제약을 둔다. 현장 주문의 `guest_token_hash`는 비워 둔다. 완료 시 `completed_at`을 기록해 당일 매출과 완료 건수를 계산한다.
-- 영업 상태, 메뉴와 주문은 EC2 외부의 RDS에 저장하여 서버나 컨테이너를 재시작해도 유지한다.
+- 영업 상태, 메뉴와 주문은 MySQL에 저장한다.
 
-## REST API
+## REST API 설계
 
 운영자 전용 요청은 서버에서 인증 여부를 확인한다. 주문 경로는 접수 API에 따라 서버가 결정한다.
 
 | 메서드 | 경로 | 접근 | 기능 |
 | --- | --- | --- | --- |
 | GET | `/api/menus` | 공개 | 메뉴와 품절 상태 조회 |
-| GET | `/api/health` | 공개 | 서버와 DB 초기화 상태 확인 |
 | PATCH | `/api/menus/:id` | 운영자 | 품절 또는 판매 가능으로 변경 |
 | GET | `/api/store` | 공개 | 영업 상태와 전체 대기 주문 수 조회 |
 | PATCH | `/api/admin/store` | 운영자 | 영업 시작·종료 |
@@ -185,28 +188,3 @@ workspace/
 | GET | `/api/admin/history` | 운영자 | 날짜별 주문 내역 조회 |
 | POST | `/api/admin/login` | 로그인 전 | 운영자 인증 |
 | POST | `/api/admin/logout` | 운영자 | 로그아웃 |
-
-## 버전 관리 및 배포 계획
-
-- 저장소 소유자가 Git 스테이징부터 커밋, GitHub 푸시, AWS 배포까지 직접 진행한다.
-- 기존 EC2에 접속할 때 사용하는 PEM·PPK 키는 프로젝트 외부에 보관한다. RDS 접속 정보와 운영자 계정, 비밀번호 해시는 환경변수로 관리한다. 키와 `.env`는 Git 및 Docker 이미지에 포함하지 않는다.
-- EC2에서 Docker 이미지 하나를 빌드하고 `docker run`으로 실행한다. 기본 HTTP 포트 매핑은 EC2의 80번에서 컨테이너의 3000번으로 설정한다. 공개 운영 전에는 HTTPS를 적용한다.
-- RDS는 EC2와 같은 VPC에 두고 퍼블릭 액세스를 끈다. MySQL 3306번 포트는 EC2 보안 그룹에서만 접근하도록 설정한다.
-
-## 구현 후 검증 항목
-
-- [ ] 모바일과 PC에서 단품 5종과 장바구니를 가로 스크롤 없이 사용할 수 있다.
-- [ ] 불고기버거를 3번, 콜라를 1번 누르면 장바구니에 두 줄로 표시되고 가안 기준 합계는 16,500원이다.
-- [ ] 새로고침이나 브라우저 앱 종료 후 같은 사이트에 접속하면 장바구니와 진행 중인 주문이 복원되고 최신 상태가 표시된다.
-- [ ] 다른 토큰이나 주문 번호만으로는 타인의 메뉴와 결제 금액을 조회할 수 없다.
-- [ ] 외부 결제 요청 없이 모의 결제가 진행된다. 취소·실패 시 장바구니가 유지되고 동일 요청을 반복해도 한 건만 접수된다.
-- [ ] 영업 종료 시 두 경로의 신규 접수가 차단되고 기존 주문은 완료할 수 있다. 영업을 다시 시작하면 주문이 가능하다.
-- [ ] 대시보드에 신규 주문이 강조되고, 접수에서 조리중으로 바뀔 때 대기 건수가 유지되며 완료 시 1건 줄어든다.
-- [ ] 자정을 넘긴 주문은 완료일 매출에 한 번만 반영되며 관리자만 매출을 조회할 수 있다.
-- [ ] 품절 메뉴가 손님 화면에 표시되고, 이미 장바구니에 담은 경우에도 접수가 차단된다.
-- [ ] 모바일·현장 주문에 서로 다른 번호가 발급되고 통합 목록에 접수 순서대로 표시된다.
-- [ ] 운영자가 접수에서 조리중, 완료로 변경하면 손님 화면에도 반영된다.
-- [ ] 현장 손님도 주문 번호로 상태를 조회할 수 있고, 없는 번호에는 안내가 표시된다.
-- [ ] 영업 종료 후 날짜별 내역에서 완료·미완료 주문의 최종 상태를 확인할 수 있다.
-- [ ] 컨테이너를 재시작해도 영업 상태, 메뉴 품절 상태와 주문 내역이 유지된다.
-- [ ] 로그인하지 않은 사용자의 운영자 전용 API 요청이 거부된다.

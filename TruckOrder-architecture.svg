@@ -1,0 +1,60 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="900" height="572" viewBox="0 0 900 572" role="img" aria-labelledby="title desc">
+  <title id="title">TruckOrder 시스템 구성도</title>
+  <desc id="desc">손님과 관리자 브라우저가 EC2의 Docker 컨테이너에서 실행되는 Express 서버와 JSON을 주고받는다. 서버는 mysql2로 Amazon RDS for MySQL에 연결한다.</desc>
+  <rect width="900" height="572" rx="20" fill="#f4f7f8"/>
+  <g fill="#fff" stroke="#d2dfe4" stroke-width="1.5">
+    <rect x="24" y="24" width="852" height="132" rx="16"/>
+    <rect x="24" y="416" width="852" height="132" rx="16"/>
+  </g>
+  <rect x="24" y="215" width="852" height="142" rx="16" fill="#123c39"/>
+  <g fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <path stroke="#d2dfe4" stroke-width="2" d="M297 48v84m0 308v84"/>
+    <path stroke="#47706a" stroke-width="2" d="M297 239v94"/>
+    <g stroke="#1b658a">
+      <rect x="51" y="68" width="48" height="35" rx="4"/>
+      <path d="M52 78h46M75 104v8m-12 0h24"/>
+      <rect x="85" y="85" width="19" height="30" rx="3" fill="#fff"/>
+    </g>
+    <g stroke="#94e8cb">
+      <rect x="52" y="263" width="50" height="19" rx="4"/>
+      <rect x="52" y="290" width="50" height="19" rx="4"/>
+      <path d="M61 272h3m9 0h19m-31 27h3m9 0h19"/>
+    </g>
+    <g stroke="#a54a13">
+      <ellipse cx="77" cy="465" rx="23" ry="9"/>
+      <path d="M54 465v34a23 9 0 0 0 46 0v-34M54 482a23 9 0 0 0 46 0"/>
+    </g>
+    <path stroke="#42736f" d="M450 165v41m-7-34 7-7 7 7m-14 27 7 7 7-7M450 366v41m-7-34 7-7 7 7m-14 27 7 7 7-7"/>
+  </g>
+  <g font-family="'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif" fill="#162f3c">
+    <g font-weight="700" font-size="23">
+      <text x="125" y="84" fill="#1b658a">프론트엔드</text>
+      <text x="125" y="280" fill="#94e8cb">백엔드</text>
+      <text x="125" y="476" fill="#a54a13">데이터베이스</text>
+    </g>
+    <g font-size="18" fill="#47606e">
+      <text x="125" y="114">웹 브라우저</text>
+      <text x="125" y="310" fill="#d5eee6">EC2 · Docker</text>
+      <text x="125" y="506">Amazon RDS</text>
+    </g>
+    <g font-size="26" font-weight="700">
+      <text x="327" y="68">HTML · CSS · JavaScript</text>
+      <text x="327" y="264" fill="white">Node.js 22 · Express 5</text>
+      <text x="327" y="460">MySQL</text>
+    </g>
+    <g font-size="20">
+      <text x="327" y="102">손님 화면 (/) · 관리자 화면 (/admin)</text>
+      <text x="327" y="298" fill="white">화면 제공 · 관리자 인증 · 주문 처리 · 매출 집계</text>
+      <text x="327" y="494">영업 상태 · 메뉴 · 주문 · 주문 상세 저장</text>
+    </g>
+    <g font-family="Consolas,monospace" font-size="17" fill="#506577">
+      <text x="327" y="132">public/  ·  customer.js  ·  admin.js  ·  shared.js</text>
+      <text x="327" y="330" fill="#b9ded5">server.js  ·  db.js  ·  Dockerfile</text>
+      <text x="327" y="524">init.sql</text>
+    </g>
+    <g fill="#295f5c" font-size="18" font-weight="600">
+      <text x="472" y="192">Fetch API · REST API (JSON)</text>
+      <text x="472" y="393">mysql2 · SQL (TLS)</text>
+    </g>
+  </g>
+</svg>

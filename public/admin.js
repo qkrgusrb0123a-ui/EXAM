@@ -52,13 +52,21 @@ $('logout').onclick=async ()=>{
 function refresh() {
   if (logged) Promise.all([dashboard(),loadStore()]).catch(report)
 }
-function afterOrder() { page('dashboard'); window.scrollTo(0,0); refresh() }
+function afterOrder(id) {
+  $('receiptLabel').textContent='최근 현장 주문 등록 완료'
+  $('receiptNumber').textContent='주문번호 #'+id
+  $('receipt').hidden=false
+  page('dashboard')
+  window.scrollTo(0,0)
+  refresh()
+}
 document.addEventListener('click',async e=>{
   const button=e.target.closest('button')
   if (!button || !logged) return
   const d=button.dataset
   if (d.page) return page(d.page)
   if (!(d.stock||d.order||button.id==='toggle')) return
+  if (d.next==='CANCELLED' && !window.confirm('주문번호 #'+d.order+'의 모든 메뉴를 취소하시겠습니까?')) return
   button.disabled=true
   try {
     if (d.stock) {
@@ -67,7 +75,7 @@ document.addEventListener('click',async e=>{
       await loadMenus()
     } else if (d.order) {
       await api('orders/'+d.order,{status:d.next},'PATCH')
-      await dashboard()
+      await Promise.all([dashboard(),loadStore()])
     } else {
       await api('admin/store',{is_open:!open},'PATCH')
       await loadStore()

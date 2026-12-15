@@ -16,7 +16,7 @@ async function lookup() {
     const order=await api('orders/'+number)
     if (tracking!==number) return
     $('result').textContent='주문번호 #'+order.id+' · '+labels[order.status]
-    if (order.status==='COMPLETED') tracking=''
+    if (['COMPLETED','CANCELLED'].includes(order.status)) tracking=''
   } catch(e) {
     if (tracking===number) {
       tracking=''
@@ -26,27 +26,36 @@ async function lookup() {
 }
 $('lookup').onsubmit=e=>{
   e.preventDefault()
-  tracking=$('number').value.replace(/^#/,'')
+  $('orders').hidden=true
+  $('showAll').hidden=false
+  tracking=$('number').value.replace(/\D/g,'').replace(/^0+/,'')
+  if (!tracking || tracking.length>10) {
+    tracking=''
+    $('result').textContent='주문번호를 확인해 주세요.'
+    return
+  }
   $('result').textContent='조회 중…'
   lookup()
 }
 async function myOrders() {
   const orders=read('token')?await api('me/orders'):[]
-  render('orders',orders.reverse().map(o=>ticket(o)).join('') || '<p class="empty">진행 중이거나 오늘 완료된 주문이 없습니다.</p>')
+  render('orders',orders.reverse().map(o=>ticket(o)).join('') || '<p class="empty">진행 중이거나 오늘 완료·취소된 주문이 없습니다.</p>')
 }
 function refresh() {
-  Promise.all([loadStore(),myOrders(),lookup()]).catch(report)
+  Promise.all([loadStore(),$('orders').hidden?lookup():myOrders()]).catch(report)
 }
-function afterOrder(id) {
-  tracking=$('number').value=String(id)
-  $('result').textContent='조회 중…'
-  view('mine')
+function showAll() {
+  tracking=$('number').value=$('result').textContent=''
+  $('orders').hidden=false
+  $('showAll').hidden=true
   refresh()
 }
-const recent=read('numbers',[])[0]
-if (recent) {
-  showReceipt(recent,'최근 모바일 주문')
-  $('number').value=String(recent)
+$('showAll').onclick=showAll
+function afterOrder(id) {
+  showAll()
+  view('mine')
+  $('receiptNumber').textContent='주문번호 #'+id
+  $('receipt').showModal()
 }
 loadMenus().catch(report)
 refresh()

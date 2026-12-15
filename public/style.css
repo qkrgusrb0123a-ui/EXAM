@@ -48,9 +48,15 @@ article{margin:12px 0}
 article .primary{margin-top:14px}
 .RECEIVED{border-color:#f5a65b;background:#fff8e9}
 .RECEIVED em{color:var(--red);background:#ffe4c6}
-#receipt{background:var(--cream);border:1px solid #f5a65b;border-radius:16px;padding:16px;text-align:center;margin-bottom:20px}
+#receipt{text-align:center}
+div#receipt{background:var(--cream);border:1px solid #f5a65b;border-radius:16px;padding:16px;margin-bottom:20px}
+dialog#receipt .primary{margin-top:20px}
+.cancelOrder{width:100%;margin-top:8px;color:var(--red)}
+.CANCELLED em{color:var(--red);background:#ffe2df}
+#board>section:last-child{grid-column:1/-1}
 #receiptNumber{display:block;color:var(--red);font-size:clamp(22px,6vw,36px);overflow-wrap:anywhere}
 #lookup{margin-top:6px}
+#reorder{margin-bottom:20px}
 #lookup input{flex:1}
 #lookup button,article em{white-space:nowrap}
 #result{font-weight:bold}

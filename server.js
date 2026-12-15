@@ -61,8 +61,7 @@ app.get('/api/health',async (_,res)=>{
   res.json({ok:true})
 })
 app.get('/api/menus',async (_,res)=>res.json(await query('SELECT * FROM menus ORDER BY id')))
-app.get('/api/store',async (_,res)=>res.json((await query(
-  "SELECT is_open,(SELECT COUNT(*) FROM orders WHERE status!='COMPLETED') waiting FROM store WHERE id=1"))[0]))
+const activeOrders="status IN ('RECEIVED','COOKING')"
 app.patch('/api/admin/store', async (req,res)=>{
   check(typeof req.body?.is_open==='boolean')
   await query('UPDATE store SET is_open=? WHERE id=1',[req.body.is_open])
@@ -80,6 +79,14 @@ app.post('/api/guests',(_,res)=>res.json({token:randomBytes(32).toString('hex')}
 const now='DATE_ADD(UTC_TIMESTAMP(), INTERVAL 9 HOUR)'
 const today='DATE('+now+')'
 const daily='completed_at >= '+today+' AND completed_at < '+today+' + INTERVAL 1 DAY'
+const visibleOrders=activeOrders+' OR ('+daily+')'
+const mobileLimit=4
+const mobileCount="SELECT COUNT(*) AS used FROM orders WHERE guest_token_hash=? AND status!='CANCELLED' AND created_at >= "+today+" AND created_at < "+today+" + INTERVAL 1 DAY"
+app.get('/api/store',async (req,res)=>{
+  const hash=req.get('X-Guest-Token')?guest(req):null
+  const [store]=await query('SELECT is_open,(SELECT COUNT(*) FROM orders WHERE '+activeOrders+') waiting, ('+mobileCount+') used FROM store WHERE id=1',[hash])
+  res.json({...store,remaining:Math.max(0,mobileLimit-store.used)})
+})
 function receive(type) {
   return async (req,res)=>{
     const hash=type==='MOBILE'?guest(req):null
@@ -97,6 +104,10 @@ function receive(type) {
         return {id:prior.id}
       }
       check(store?.is_open,'영업이 종료되었습니다.',409)
+      if (hash) {
+        const [count]=await run(mobileCount,[hash])
+        check(count.used<mobileLimit,'오늘의 주문 횟수를 모두 사용했습니다.',409)
+      }
       const menus=await run('SELECT * FROM menus ORDER BY id FOR UPDATE')
       let total=0
       const lines=items.map(i=>{
@@ -122,10 +133,11 @@ app.get('/api/orders/:id',async (req,res)=>{
 })
 app.patch('/api/orders/:id',admin,async (req,res)=>{
   const status=req.body?.status
-  check(['COOKING','COMPLETED'].includes(status))
-  const done=status==='COMPLETED'
-  const result=await query('UPDATE orders SET status=?,completed_at='+(done?now:'NULL')+' WHERE id=? AND status=?',
-    [status,id(req),done?'COOKING':'RECEIVED'])
+  check(['COOKING','COMPLETED','CANCELLED'].includes(status))
+  const previous=status==='CANCELLED'?activeOrders:status==='COOKING'?"status='RECEIVED'":"status='COOKING'"
+  const endedAt=status==='COOKING'?'NULL':now
+  const result=await query('UPDATE orders SET status=?,completed_at='+endedAt+' WHERE id=? AND '+previous,
+    [status,id(req)])
   check(result.affectedRows,'이미 처리되었거나 없는 주문입니다.',409)
   res.json({ok:true})
 })
@@ -139,15 +151,15 @@ async function list(where,args=[]) {
   return [...groups.values()]
 }
 app.get('/api/me/orders',async (req,res)=>res.json(await list(
-  "guest_token_hash=? AND (status!='COMPLETED' OR ("+daily+"))",[guest(req)])))
-app.get('/api/admin/orders',async (_,res)=>res.json(await list("status!='COMPLETED' OR ("+daily+")")))
+  'guest_token_hash=? AND ('+visibleOrders+')',[guest(req)])))
+app.get('/api/admin/orders',async (_,res)=>res.json(await list(visibleOrders)))
 app.get('/api/admin/history',async (req,res)=>{
   const date=req.query.date
   check(typeof date==='string' && /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date))
   res.json(await list('created_at>=? AND created_at<DATE_ADD(CAST(? AS DATE),INTERVAL 1 DAY)',[date,date]))
 })
 app.get('/api/admin/dashboard',async (_,res)=>{
-  const [row]=await query("SELECT COUNT(IF(status='RECEIVED',1,NULL)) received, COUNT(IF(status='COOKING',1,NULL)) cooking, COUNT(completed_at) completed, COALESCE(SUM(IF(status='COMPLETED',total_price,0)),0) sales FROM orders WHERE status!='COMPLETED' OR ("+daily+")")
+  const [row]=await query("SELECT COUNT(IF(status='RECEIVED',1,NULL)) received, COUNT(IF(status='COOKING',1,NULL)) cooking, COUNT(IF(status='COMPLETED',1,NULL)) completed, COALESCE(SUM(IF(status='COMPLETED',total_price,0)),0) sales FROM orders WHERE "+visibleOrders)
   res.json({...row,waiting:row.received+row.cooking})
 })
 app.use((err,req,res,next)=>{

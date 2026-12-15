@@ -2,7 +2,47 @@
 
 햄버거 푸드트럭 한 대에서 모바일 주문과 현장 주문을 접수 순서대로 관리하는 반응형 웹 서비스다. 손님은 회원가입이나 로그인 없이 주문하고, 같은 브라우저로 돌아오면 장바구니와 내 주문을 다시 확인할 수 있다. 관리자(운영자)는 대시보드에서 영업 상태, 신규 주문, 조리 진행 상황과 당일 매출을 확인한다.
 
-> **현재 단계는 설계다.** 아래 파일 구조와 API는 구현 계획이며, 아직 실행 가능한 애플리케이션이나 배포 환경은 구성하지 않았다.
+> Docker 이미지 빌드와 서버 기동을 확인했다. 실제 RDS 연결과 주문 흐름은 EC2 배포 후 아래 검증 목록으로 확인한다.
+
+## EC2에서 첫 실행
+
+Docker가 설치된 EC2에서 프로젝트 루트로 이동한다. RDS MySQL에 빈 데이터베이스(예시 `truckorder`)를 준비하고 해당 DB에 테이블 생성과 읽기·쓰기 권한이 있는 계정을 사용한다. RDS 호스트에는 포트나 프로토콜 없이 인증서와 일치하는 RDS 엔드포인트를 입력한다.
+
+1. Bash에서 이미지를 빌드하고 최초 한 번만 설정 파일을 만든다. Docker 안에서 `npm ci`를 실행하므로 로컬 `node_modules`는 필요 없다.
+
+   ```bash
+   docker build -t truckorder:1 .
+   umask 077
+   cp -n .env.example .env
+   chmod 600 .env
+   nano .env
+   ```
+
+2. `.env`의 DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, ADMIN_ID를 채운다. Docker의 `--env-file` 형식에 맞춰 값에 따옴표를 붙이지 않는다. 아래 명령은 관리자 비밀번호를 화면에 표시하지 않고 해시와 세션 키를 생성한다. 처음 설정할 때만 실행한다.
+
+   ```bash
+   read -rs -p '관리자 비밀번호 입력: ' PW
+   echo
+   if [ -n "$PW" ]; then
+     HASH=$(printf '%s' "$PW" | docker run --rm -i truckorder:1 node -e "console.log(require('bcryptjs').hashSync(require('fs').readFileSync(0,'utf8'),12))") &&
+     SECRET=$(docker run --rm truckorder:1 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))") &&
+     sed -i "s|^ADMIN_HASH=.*|ADMIN_HASH=$HASH|;s|^SESSION_SECRET=.*|SESSION_SECRET=$SECRET|" .env
+   fi
+   unset PW HASH SECRET
+   ```
+
+3. DB 초기화 성공 후 컨테이너를 실행한다. 아래는 EC2의 80번 포트를 사용한다. 테스트는 SSH 터널로 진행하고 외부 HTTP 접근은 차단해 둔다.
+
+   ```bash
+   docker run --rm --env-file .env truckorder:1 npm run init-db &&
+   docker run -d --name truckorder --restart unless-stopped --env-file .env -p 80:3000 truckorder:1
+   docker logs truckorder
+   curl -fsS http://127.0.0.1/api/health
+   ```
+
+4. PC에서 기존 EC2 SSH 접속 명령에 `-L 8080:127.0.0.1:80` 옵션을 추가하고 연결을 유지한다. 예를 들어 `ssh -i "키파일경로" -L 8080:127.0.0.1:80 사용자명@EC2주소`로 접속한다. [관리자 화면](http://localhost:8080/admin)에서 로그인 후 **영업 시작**을 누르고 [손님 화면](http://localhost:8080/)에서 주문한다. 최초 상태는 영업 종료다.
+
+관리자 세션은 단일 컨테이너 메모리에 저장하므로 재시작하면 다시 로그인한다. 공개 운영 전에는 지속 가능한 세션 저장소와 HTTPS를 구성하고, HTTPS 프록시를 사용할 경우 신뢰할 프록시 범위를 Express에 지정한 뒤 COOKIE_SECURE를 true로 변경한다.
 
 ## 판매 메뉴
 
@@ -82,13 +122,15 @@
 - 결제 요청 중에는 버튼을 비활성화한다. 같은 주문 요청을 재시도할 때는 동일한 요청 키를 보내고 서버는 기존 주문 번호를 돌려준다. 같은 메뉴를 새로 주문할 때는 새 키를 사용한다.
 - 손님 화면의 진행 상태와 대기 건수, 관리자 대시보드와 주문 목록은 3초마다 갱신한다. 완료된 주문의 개별 상태 조회는 중단한다. 메뉴와 영업 상태는 5초마다 갱신한다.
 
-## 파일 구성 계획
+## 파일 구성
 
-핵심 구현 파일은 화면 관련 파일 5개와 서버·데이터베이스 관련 파일 3개다. 파일은 해당 기능을 구현할 때 생성한다.
+실행 설정은 EC2에서 예시 파일을 복사해 작성한다. 개인 메모인 `메모장.txt`는 Git과 Docker 빌드에서 제외한다.
 
 ```text
 workspace/
 ├── public/
+│   ├── shared.js          # 공통 요청, 장바구니, 주문 확인
+│   ├── menu.png           # 메뉴 사진 모음
 │   ├── index.html         # 손님 화면
 │   ├── admin.html         # 운영자 화면
 │   ├── style.css          # 공통 반응형 스타일
@@ -101,7 +143,7 @@ workspace/
 ├── package-lock.json      # npm이 자동 생성하는 버전 고정 파일
 ├── Dockerfile             # 컨테이너 이미지 빌드
 ├── .dockerignore          # Docker 빌드에서 제외할 파일
-├── .env                   # 실행 환경별 설정, Git 추적 제외
+├── .env.example           # EC2에서 .env로 복사할 설정 예시
 ├── .gitignore             # Git 추적 제외 목록
 └── README.md              # 프로젝트 구성 및 검증 계획
 ```
@@ -121,13 +163,14 @@ workspace/
 - `orders.request_key`에는 고유 제약을 둔다. 현장 주문의 `guest_token_hash`는 비워 둔다. 완료 시 `completed_at`을 기록해 당일 매출과 완료 건수를 계산한다.
 - 영업 상태, 메뉴와 주문은 EC2 외부의 RDS에 저장하여 서버나 컨테이너를 재시작해도 유지한다.
 
-## REST API 계획
+## REST API
 
 운영자 전용 요청은 서버에서 인증 여부를 확인한다. 주문 경로는 접수 API에 따라 서버가 결정한다.
 
 | 메서드 | 경로 | 접근 | 기능 |
 | --- | --- | --- | --- |
 | GET | `/api/menus` | 공개 | 메뉴와 품절 상태 조회 |
+| GET | `/api/health` | 공개 | 서버와 DB 초기화 상태 확인 |
 | PATCH | `/api/menus/:id` | 운영자 | 품절 또는 판매 가능으로 변경 |
 | GET | `/api/store` | 공개 | 영업 상태와 전체 대기 주문 수 조회 |
 | PATCH | `/api/admin/store` | 운영자 | 영업 시작·종료 |

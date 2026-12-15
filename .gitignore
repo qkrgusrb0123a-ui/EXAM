@@ -1,0 +1,9 @@
+node_modules/
+메모장.txt
+.env*
+!.env.example
+*.pem
+*.ppk
+*.key
+*.log
+.aws/

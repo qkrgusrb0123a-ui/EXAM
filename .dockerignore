@@ -1,0 +1,13 @@
+**
+!package*.json
+!server.js
+!db.js
+!init.sql
+!public/
+!public/*.html
+!public/*.css
+!public/*.js
+!public/menu.png
+**/메모장.txt
+메모장.txt
+node_modules/

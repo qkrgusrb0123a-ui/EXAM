@@ -9,7 +9,9 @@
 <button class="primary">로그인</button></form>
 <section id="panel" hidden><div class="row"><b id="store"></b><button id="toggle">영업 전환</button></div>
 <nav><button class="active" data-page="dashboard">주문 현황</button><button data-page="shop">현장 주문</button><button data-page="stock">품절 관리</button><button data-page="history">내역</button></nav>
-<section id="dashboard"><div id="stats"></div><div id="board" class="grid"></div></section>
+<section id="dashboard">
+<div hidden id="receipt" role="status"><span id="receiptLabel"></span><strong id="receiptNumber"></strong></div>
+<div id="stats"></div><div id="board" class="grid"></div></section>
 <div hidden id="shop" class="shop"><section><h2>현장 주문</h2><div id="menus" class="grid"></div></section><aside id="cart"><h2>장바구니</h2><div id="lines"></div><button class="primary" id="pay" disabled>주문 확인</button></aside>
 <dialog id="confirm"><h2>주문 확인</h2><div id="summary"></div><p id="notice"></p><div class="row"><button id="cancel">돌아가기</button><button class="primary" id="submit"></button></div></dialog></div>
 <section hidden id="stock"></section>

@@ -15,7 +15,7 @@ async function lookup() {
   try {
     const order=await api('orders/'+number)
     if (tracking!==number) return
-    $('result').textContent='#'+order.id+' · '+labels[order.status]
+    $('result').textContent='주문번호 #'+order.id+' · '+labels[order.status]
     if (order.status==='COMPLETED') tracking=''
   } catch(e) {
     if (tracking===number) {
@@ -26,7 +26,8 @@ async function lookup() {
 }
 $('lookup').onsubmit=e=>{
   e.preventDefault()
-  tracking=e.target.elements[0].value
+  tracking=$('number').value.replace(/^#/,'')
+  $('result').textContent='조회 중…'
   lookup()
 }
 async function myOrders() {
@@ -36,7 +37,17 @@ async function myOrders() {
 function refresh() {
   Promise.all([loadStore(),myOrders(),lookup()]).catch(report)
 }
-function afterOrder() { view('mine'); refresh() }
+function afterOrder(id) {
+  tracking=$('number').value=String(id)
+  $('result').textContent='조회 중…'
+  view('mine')
+  refresh()
+}
+const recent=read('numbers',[])[0]
+if (recent) {
+  showReceipt(recent,'최근 모바일 주문')
+  $('number').value=String(recent)
+}
 loadMenus().catch(report)
 refresh()
 setInterval(refresh,3000)

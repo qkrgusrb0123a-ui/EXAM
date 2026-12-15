@@ -16,16 +16,20 @@
 
 ## 시스템 구성도
 
-손님과 관리자는 각자의 브라우저에서 같은 웹 서비스에 접속한다. 두 화면은 REST API를 통해 주문 상태를 공유한다. 아래 그림은 AWS 배포를 기준으로 한 설계다.
+손님이 휴대전화로 보낸 주문과 관리자가 현장에서 등록한 주문은 하나의 대기 목록에 접수 순서대로 쌓인다. 관리자가 조리 상태를 변경하면 손님 화면은 REST API를 통해 최신 상태를 가져온다.
+
+![TruckOrder 시스템 구성도. 손님과 관리자 브라우저가 EC2의 Docker 컨테이너에서 제공하는 웹 서비스에 접속하고, 서비스는 Amazon RDS for MySQL에 주문을 저장한다.](./TruckOrder-architecture.png)
+
+<details>
+<summary>Mermaid로 시스템 구성도 보기</summary>
 
 ```mermaid
 flowchart TD
     subgraph Browser["브라우저 · 모바일 및 PC"]
         Customer["손님 화면 (/)"]
         Admin["관리자 화면 (/admin)"]
-        Local[("localStorage")]
-        Customer <-->|장바구니 · 주문 번호 · 비회원 토큰| Local
-        Admin <-->|현장 주문 장바구니| Local
+        Customer <-->|장바구니 · 주문 번호 · 비회원 토큰| GuestLocal[("손님 localStorage")]
+        Admin <-->|현장 주문 장바구니| AdminLocal[("관리자 localStorage")]
     end
     subgraph EC2["AWS EC2 · Docker 컨테이너"]
         Web["Node.js + Express"]
@@ -39,7 +43,28 @@ flowchart TD
     API <-->|mysql2| DB[("AWS RDS MySQL")]
 ```
 
-각 브라우저의 `localStorage`는 해당 기기에서 입력한 정보를 복원하는 데 쓰인다. 영업 상태, 메뉴, 주문 내역은 공용 데이터베이스에 저장한다.
+</details>
+
+## 사용 기술
+
+| 영역 | 기술 | 프로젝트에서의 역할 |
+| --- | --- | --- |
+| 화면 | HTML, CSS, JavaScript | 모바일과 PC 화면 크기에 맞춰 메뉴 카드, 장바구니, 관리자 대시보드를 배치한다. |
+| 화면 갱신 | Fetch API, JSON | REST API로 주문을 전송하고 주문 상태와 대기 건수를 주기적으로 조회한다. |
+| 브라우저 저장 | localStorage | 손님과 관리자의 장바구니를 구분해 저장하고 손님의 주문 번호와 비회원 토큰을 유지한다. |
+| 웹 서비스 | Node.js 22, Express 5 | 두 화면의 파일을 제공하고 주문 접수, 상태 변경, 일일 매출 집계를 처리한다. |
+| 관리자 인증 | express-session, bcryptjs | 비밀번호를 해시와 대조하고 로그인 상태를 세션으로 관리한다. |
+| 비회원 식별·요청 제한 | Node.js crypto, express-rate-limit | 비회원 토큰을 생성하고 해시로 검증한다. 지정된 API의 요청 빈도를 제한한다. |
+| 데이터 저장 | MySQL, SQL, mysql2 | 영업 상태와 메뉴를 관리하고 주문과 상세 항목을 하나의 트랜잭션으로 저장한다. |
+| 데이터베이스 연결 | TLS, aws-ssl-profiles | MySQL 연결을 암호화하고 데이터베이스 인증서를 검증한다. |
+| 컨테이너 | Docker, Node.js Alpine 이미지 | 화면 파일과 Express 애플리케이션을 하나의 컨테이너로 구성한다. |
+
+### AWS 배포 설계
+
+| 서비스 | 역할 |
+| --- | --- |
+| Amazon EC2 | 손님과 관리자 화면, REST API를 제공하는 Docker 컨테이너를 호스팅한다. |
+| Amazon RDS for MySQL | 영업 상태, 메뉴, 주문과 주문 항목을 컨테이너와 분리해 보관한다. |
 
 ## 주문 흐름도
 

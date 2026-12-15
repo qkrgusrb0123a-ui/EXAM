@@ -48,7 +48,12 @@ article{margin:12px 0}
 article .primary{margin-top:14px}
 .RECEIVED{border-color:#f5a65b;background:#fff8e9}
 .RECEIVED em{color:var(--red);background:#ffe4c6}
+#receipt{background:var(--cream);border:1px solid #f5a65b;border-radius:16px;padding:16px;text-align:center;margin-bottom:20px}
+#receiptNumber{display:block;color:var(--red);font-size:clamp(22px,6vw,36px);overflow-wrap:anywhere}
+#lookup{margin-top:6px}
 #lookup input{flex:1}
+#lookup button,article em{white-space:nowrap}
+#result{font-weight:bold}
 #mine,#history,#stock{max-width:680px;margin:auto}
 @media(max-width:900px){
 .shop{display:block}

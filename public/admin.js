@@ -52,7 +52,7 @@ $('logout').onclick=async ()=>{
 function refresh() {
   if (logged) Promise.all([dashboard(),loadStore()]).catch(report)
 }
-function afterOrder() { page('dashboard'); refresh() }
+function afterOrder() { page('dashboard'); window.scrollTo(0,0); refresh() }
 document.addEventListener('click',async e=>{
   const button=e.target.closest('button')
   if (!button || !logged) return

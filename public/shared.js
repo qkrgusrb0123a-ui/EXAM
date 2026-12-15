@@ -27,10 +27,15 @@ function report(e) { notify(e.name==='Error'?e.message:'연결을 확인하고 �
 function render(id,html) {
   if ($(id).innerHTML!==html) $(id).innerHTML=html
 }
+function showReceipt(id,label) {
+  $('receiptLabel').textContent=label
+  $('receiptNumber').textContent='주문번호 #'+id
+  $('receipt').hidden=false
+}
 function ticket(o,controls=false) {
   const button=controls && o.status!=='COMPLETED'
     ? '<button class="primary" data-order="'+o.id+'" data-next="'+(o.status==='RECEIVED'?'COOKING':'COMPLETED')+'">'+(o.status==='RECEIVED'?'조리 시작':'준비 완료')+'</button>':''
-  return '<article class="'+o.status+'"><div class="row"><b>#'+o.id+' · '+(o.order_type==='MOBILE'?'모바일':'현장')+'</b><em>'+labels[o.status]+'</em></div>'+
+  return '<article class="'+o.status+'"><div class="row"><b>주문번호 #'+o.id+' · '+(o.order_type==='MOBILE'?'모바일':'현장')+'</b><em>'+labels[o.status]+'</em></div>'+
     '<small>접수 '+o.created_at+(o.completed_at?'<br>완료 '+o.completed_at:'')+'</small>'+
     o.items.map(i=>'<p>'+escapeText(i.menu_name)+' × '+i.quantity+' · '+money(i.price*i.quantity)+'</p>').join('')+
     '<strong>'+money(o.total_price)+'</strong>'+button+'</article>'
@@ -104,8 +109,8 @@ $('submit').onclick=async ()=>{
     save('cart',cart)
     save('pending',null)
     $('confirm').close()
-    notify((onsite?'현장 주문 등록':'모의 결제 완료')+' · 주문 #'+order.id)
-    afterOrder()
+    showReceipt(order.id,onsite?'최근 현장 주문 등록 완료':'모의 결제 완료')
+    afterOrder(order.id)
   } catch(e) {
     $('notice').textContent=e.name==='Error'?e.message:'접수 여부를 확인할 수 없습니다. 같은 요청으로 다시 시도하세요.'
   } finally {
